@@ -20,7 +20,7 @@ import { createRequire } from 'node:module'
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'myfinance-diag-'))
 process.env.MYFINANCE_LOGS_DIR = TMP
 
-const { shouldTraceUrl, appendScrapeLog, createPreparePage } = await import('../server/scrapers/scraper.js')
+const { shouldTraceUrl, redactUrl, appendScrapeLog, createPreparePage } = await import('../server/scrapers/scraper.js')
 
 let passed = 0, failed = 0
 async function test(name, fn) {
@@ -35,8 +35,22 @@ await test('traces Cal login API calls', () => {
   assert.ok(shouldTraceUrl('https://connect.cal-online.co.il/col-rest/calconnect/authentication/SSO'))
 })
 
-await test('traces reCAPTCHA calls', () => {
-  assert.ok(shouldTraceUrl('https://www.google.com/recaptcha/enterprise/reload?k=abc'))
+await test('traces Cal dashboard and API hosts', () => {
+  assert.ok(shouldTraceUrl('https://digital-web.cal-online.co.il/dashboard?sid=x'))
+  assert.ok(shouldTraceUrl('https://api.cal-online.co.il/Transactions/api/transactionsDetails/getCardTransactionsDetails'))
+})
+
+await test('skips analytics calls that only mention the bank in the query', () => {
+  assert.ok(!shouldTraceUrl('https://www.google.com/ccm/collect?dl=https%3A%2F%2Fwww.cal-online.co.il'))
+  assert.ok(!shouldTraceUrl('https://www.facebook.com/tr/?domain=www.cal-online.co.il'))
+  assert.ok(!shouldTraceUrl('https://evil-cal-online.co.il.example.com/x'))
+  assert.ok(!shouldTraceUrl('not a url'))
+})
+
+await test('redactUrl drops query string and fragment (may hold an ID number)', () => {
+  assert.strictEqual(redactUrl('https://api.cal-online.co.il/ga/v1/uid?id=123456789#x'),
+    'https://api.cal-online.co.il/ga/v1/uid')
+  assert.strictEqual(redactUrl('nope'), '(bad url)')
 })
 
 await test('skips static assets and unrelated hosts', () => {

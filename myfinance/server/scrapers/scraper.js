@@ -38,14 +38,25 @@ const { createScraper, CompanyTypes } = require('israeli-bank-scrapers')
 // bodies, headers or cookies, because the login request carries the password.
 // logs/ is git-ignored; delete these files when you no longer need them.
 
-/** Only trace calls to the banks/cards we scrape (plus captcha providers). */
-const DIAG_HOSTS = /cal-online|isracard|max\.co\.il|bankhapoalim|discountbank|fibi|mizrahi|onezero|recaptcha|captcha/i
+/** Only trace calls whose HOST belongs to a bank/card we scrape. Matching the
+ *  host (not the whole URL) keeps out analytics calls that merely mention the
+ *  bank in their query string. */
+const DIAG_HOSTS = /(^|\.)(cal-online\.co\.il|isracard\.co\.il|max\.co\.il|bankhapoalim\.co\.il|discountbank\.co\.il|telebank\.co\.il|fibi\.co\.il|mizrahi-tefahot\.co\.il|onezerobank\.com)$/i
 /** Static assets add noise and tell us nothing — skip them. */
-const DIAG_ASSETS = /\.(js|css|png|jpe?g|svg|woff2?|ico|gif|map)(\?|$)/i
+const DIAG_ASSETS = /\.(js|css|png|jpe?g|svg|woff2?|ttf|ico|gif|map|json)$/i
 
-/** Should this URL go into the trace? (bank/captcha call, not a static asset) */
+/** Should this URL go into the trace? (bank call, not a static asset) */
 export function shouldTraceUrl(url) {
-  return DIAG_HOSTS.test(url) && !DIAG_ASSETS.test(url)
+  let u
+  try { u = new URL(url) } catch { return false }
+  return DIAG_HOSTS.test(u.hostname) && !DIAG_ASSETS.test(u.pathname)
+}
+
+/** URL as written to the log: no query string or fragment — those can carry
+ *  personal identifiers (Cal puts the customer's ID number in one). */
+export function redactUrl(url) {
+  try { const u = new URL(url); return `${u.origin}${u.pathname}`.slice(0, 160) }
+  catch { return '(bad url)' }
 }
 
 /** Append one line to logs/scrape-<source>.log. Never throws. */
@@ -78,12 +89,12 @@ export function createPreparePage(source) {
     page.on('response', (res) => {
       const url = res.url()
       if (!shouldTraceUrl(url)) return
-      appendScrapeLog(source, `${res.status()} ${res.request().method()} ${url.slice(0, 160)}`)
+      appendScrapeLog(source, `${res.status()} ${res.request().method()} ${redactUrl(url)}`)
     })
     page.on('requestfailed', (req) => {
       const url = req.url()
       if (!shouldTraceUrl(url)) return
-      appendScrapeLog(source, `FAILED ${req.failure()?.errorText || '?'} ${req.method()} ${url.slice(0, 160)}`)
+      appendScrapeLog(source, `FAILED ${req.failure()?.errorText || '?'} ${req.method()} ${redactUrl(url)}`)
     })
     page.on('console', (msg) => {
       if (msg.type() === 'error') appendScrapeLog(source, `console.error ${msg.text().slice(0, 200)}`)
