@@ -21,11 +21,75 @@ import { saveAccountTransactions } from '../db/save-transactions.js'
 import { upsertBalance } from '../db/balances.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const LOGS_DIR = path.join(__dirname, '..', '..', 'logs')
+// MYFINANCE_LOGS_DIR lets tests write their diagnostics to a throwaway folder.
+const LOGS_DIR = process.env.MYFINANCE_LOGS_DIR || path.join(__dirname, '..', '..', 'logs')
 
 // israeli-bank-scrapers is a CommonJS package — load it via require
 const require = createRequire(import.meta.url)
 const { createScraper, CompanyTypes } = require('israeli-bank-scrapers')
+
+// --- scrape diagnostics ----------------------------------------------------
+// Each scrape appends a line-per-event trace to logs/scrape-<source>.log. When a
+// login hangs (the browser sits on the login form forever) this file is the only
+// way to tell the difference between "the bank refused us", "the bank asked for a
+// captcha" and "the bank never answered at all".
+//
+// PRIVACY: only the method, URL and status code are written — never request
+// bodies, headers or cookies, because the login request carries the password.
+// logs/ is git-ignored; delete these files when you no longer need them.
+
+/** Only trace calls to the banks/cards we scrape (plus captcha providers). */
+const DIAG_HOSTS = /cal-online|isracard|max\.co\.il|bankhapoalim|discountbank|fibi|mizrahi|onezero|recaptcha|captcha/i
+/** Static assets add noise and tell us nothing — skip them. */
+const DIAG_ASSETS = /\.(js|css|png|jpe?g|svg|woff2?|ico|gif|map)(\?|$)/i
+
+/** Should this URL go into the trace? (bank/captcha call, not a static asset) */
+export function shouldTraceUrl(url) {
+  return DIAG_HOSTS.test(url) && !DIAG_ASSETS.test(url)
+}
+
+/** Append one line to logs/scrape-<source>.log. Never throws. */
+export function appendScrapeLog(source, line) {
+  try {
+    fs.mkdirSync(LOGS_DIR, { recursive: true })
+    fs.appendFileSync(path.join(LOGS_DIR, `scrape-${source}.log`),
+      `${new Date().toISOString()} ${line}\n`)
+  } catch {
+    // diagnostics must never break a scrape
+  }
+}
+
+/**
+ * preparePage hook (supported by israeli-bank-scrapers): runs on the scraping
+ * page before it navigates anywhere.
+ *  1. Hides the automation flag from the bank's site.
+ *  2. Traces the login network calls into logs/scrape-<source>.log.
+ */
+export function createPreparePage(source) {
+  return async (page) => {
+    // Chrome sets navigator.webdriver = true whenever it is driven by Puppeteer.
+    // Sites with bot protection (Cal's login is reCAPTCHA-protected) read that
+    // flag and can quietly refuse to answer the login request, which looks to us
+    // like a login that spins forever. Hide the flag.
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined })
+    })
+
+    page.on('response', (res) => {
+      const url = res.url()
+      if (!shouldTraceUrl(url)) return
+      appendScrapeLog(source, `${res.status()} ${res.request().method()} ${url.slice(0, 160)}`)
+    })
+    page.on('requestfailed', (req) => {
+      const url = req.url()
+      if (!shouldTraceUrl(url)) return
+      appendScrapeLog(source, `FAILED ${req.failure()?.errorText || '?'} ${req.method()} ${url.slice(0, 160)}`)
+    })
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') appendScrapeLog(source, `console.error ${msg.text().slice(0, 200)}`)
+    })
+  }
+}
 
 /**
  * Locate a Chrome binary to use for scraping.
@@ -178,7 +242,14 @@ export async function scrapeAccount(account) {
     // on screen. It is written ONLY to the git-ignored logs/ folder. Do not commit
     // logs/, and clear these screenshots when you no longer need them for debugging.
     storeFailureScreenShotPath: path.join(LOGS_DIR, `scrape-failure-${account.source}.png`),
+    // Don't advertise browser automation to the bank's site (bot protection
+    // looks for it), and trace the login network calls to logs/ — see
+    // createPreparePage above. Both are harmless when everything works.
+    args: ['--disable-blink-features=AutomationControlled'],
+    preparePage: createPreparePage(account.source),
   }
+
+  appendScrapeLog(account.source, `=== scrape started: account ${account.id}, Chrome ${chromePath || '(auto)'} ===`)
 
   let result
   try {
@@ -187,6 +258,7 @@ export async function scrapeAccount(account) {
   } catch (err) {
     // Log the technical error to the server console for debugging (no credentials here)
     console.error(`[scrape] ${account.source} exception:`, err.message)
+    appendScrapeLog(account.source, `=== EXCEPTION: ${err.message} ===`)
     logActivity('scrape_error', account.source, 'exception during scrape')
     return { success: false, errorType: 'EXCEPTION', errorMessage: err.message }
   } finally {
@@ -196,9 +268,12 @@ export async function scrapeAccount(account) {
 
   if (!result.success) {
     console.error(`[scrape] ${account.source} failed:`, result.errorType, '-', result.errorMessage)
+    appendScrapeLog(account.source, `=== FAILED: ${result.errorType} - ${result.errorMessage} ===`)
     logActivity('scrape_error', account.source, result.errorType || 'unknown')
     return result
   }
+
+  appendScrapeLog(account.source, `=== login OK, ${(result.accounts || []).length} account(s) returned ===`)
 
   // Back up the DB before writing any imported data
   backupDatabase()
