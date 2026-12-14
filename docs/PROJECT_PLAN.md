@@ -595,8 +595,20 @@ Status of each bank / card integration:
   - Verified that the PowerShell JSON round-trip is lossless on the real 9 kB
     config: exactly one difference (the added key), `preferences` byte-identical,
     the existing `council` server untouched.
+- **Scrape logs no longer keep personal data (2026-12-14):** israeli-bank-scrapers
+  puts the failed login request in its error message (Isracard: ID number + card
+  digits). `redactText()` in `server/scrapers/scraper.js` now cuts the
+  `data:/extraHeaders:/result:` part, drops URL query strings and masks 6+ digit
+  runs before the message reaches the log file, the server console or the screen.
+  Existing `logs/scrape-*.log` files were scrubbed once by hand.
+- **Data incident 2026-12-14 (fixed):** while updating the Cal password, the
+  "מקס קאשבק אירנה" account (#5) was edited instead of Visa Cal (#4). Account #5
+  was restored from the 10:57 auto-backup; a safety copy of the pre-restore DB is
+  in `data/manual-backups/` (outside `data/backups/`, which keeps only 7 files).
 
 ## Next steps
+- `tests/test_mcp_tools.js` has 3 failing tests (list_accounts / upcoming_card_charges /
+  net_balance) — fail on master too, unrelated to the 2026-12-14 changes; investigate.
 - Re-sync accounts to populate balances (banks only; cards have no balance)
 - Insights follow-ups: balance-over-time chart once `account_balance_history` has a few weeks of data; per-merchant "not fixed" override for the recurring list; net-worth trend when monthly asset snapshots accumulate
 - Validate the remaining wired sources (Mizrahi, OneZero) against real accounts

@@ -36,6 +36,7 @@ const { createScraper, CompanyTypes } = require('israeli-bank-scrapers')
 //
 // PRIVACY: only the method, URL and status code are written — never request
 // bodies, headers or cookies, because the login request carries the password.
+// Error messages and page console lines go through redactText() first.
 // logs/ is git-ignored; delete these files when you no longer need them.
 
 /** Only trace calls whose HOST belongs to a bank/card we scrape. Matching the
@@ -57,6 +58,25 @@ export function shouldTraceUrl(url) {
 export function redactUrl(url) {
   try { const u = new URL(url); return `${u.origin}${u.pathname}`.slice(0, 160) }
   catch { return '(bad url)' }
+}
+
+/** Free text (an error message, a page console line) made safe to log.
+ *  The scraper library builds its error messages from the failed request, e.g.
+ *    "... url: https://…?reqName=ValidateIdData, data: {"id":"<ID number>",…}, extraHeaders: {}, result: …"
+ *  so a failed login would otherwise write the ID number / card digits into the
+ *  log file, the server console and the error shown on screen. We:
+ *    1. cut everything from the first "data:", "extraHeaders:" or "result:" on
+ *       (request body, headers and the bank's raw reply),
+ *    2. drop query strings from any URL in the text,
+ *    3. mask any run of 6+ digits (ID numbers, card numbers, phone numbers). */
+export function redactText(text) {
+  if (text == null) return text
+  let s = String(text)
+  const cut = s.search(/[,\s]\s*(data|extraHeaders|result)\s*:/)
+  if (cut !== -1) s = s.slice(0, cut) + ' [details removed]'
+  s = s.replace(/https?:\/\/[^\s,'"]+/g, (u) => redactUrl(u))
+  s = s.replace(/\d{6,}/g, '[number]')
+  return s
 }
 
 /** Append one line to logs/scrape-<source>.log. Never throws. */
@@ -97,7 +117,7 @@ export function createPreparePage(source) {
       appendScrapeLog(source, `FAILED ${req.failure()?.errorText || '?'} ${req.method()} ${redactUrl(url)}`)
     })
     page.on('console', (msg) => {
-      if (msg.type() === 'error') appendScrapeLog(source, `console.error ${msg.text().slice(0, 200)}`)
+      if (msg.type() === 'error') appendScrapeLog(source, `console.error ${redactText(msg.text()).slice(0, 200)}`)
     })
   }
 }
@@ -267,17 +287,22 @@ export async function scrapeAccount(account) {
     const scraper = createScraper(options)
     result = await scraper.scrape(credentials)
   } catch (err) {
-    // Log the technical error to the server console for debugging (no credentials here)
-    console.error(`[scrape] ${account.source} exception:`, err.message)
-    appendScrapeLog(account.source, `=== EXCEPTION: ${err.message} ===`)
+    // Log the technical error for debugging — redacted, the library's messages
+    // can include the login request body (ID number, card digits)
+    const safeMessage = redactText(err.message)
+    console.error(`[scrape] ${account.source} exception:`, safeMessage)
+    appendScrapeLog(account.source, `=== EXCEPTION: ${safeMessage} ===`)
     logActivity('scrape_error', account.source, 'exception during scrape')
-    return { success: false, errorType: 'EXCEPTION', errorMessage: err.message }
+    return { success: false, errorType: 'EXCEPTION', errorMessage: safeMessage }
   } finally {
     // Best-effort: clear the decrypted credentials reference
     credentials = null
   }
 
   if (!result.success) {
+    // Redact once here so the console, the log file and the on-screen error
+    // (routes/scrape.js shows errorMessage for unknown error types) are all safe.
+    result = { ...result, errorMessage: redactText(result.errorMessage) }
     console.error(`[scrape] ${account.source} failed:`, result.errorType, '-', result.errorMessage)
     appendScrapeLog(account.source, `=== FAILED: ${result.errorType} - ${result.errorMessage} ===`)
     logActivity('scrape_error', account.source, result.errorType || 'unknown')
