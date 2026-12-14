@@ -85,6 +85,18 @@ function AccountForm({ initial, onSave, onCancel }) {
   const [error,  setError]  = useState('')
 
   const fields = CREDENTIAL_FIELDS[source] || []
+  // Editing the same bank/card type: the stored password stays unless retyped.
+  const keepsStoredSecrets = !!initial?.id && source === initial.source
+
+  // Show the stored username / ID / card digits (never the password).
+  useEffect(() => {
+    if (!initial?.id) return
+    let alive = true
+    axios.get(`/api/accounts/${initial.id}/login-fields`)
+      .then(r => { if (alive) setCreds(prev => ({ ...r.data, ...prev })) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [initial?.id])
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -96,6 +108,7 @@ function AccountForm({ initial, onSave, onCancel }) {
     }
 
     for (const f of fields) {
+      if (f.secret && keepsStoredSecrets) continue   // blank = keep stored
       if (!creds[f.key]) {
         setError(`נא למלא: ${f.label}`)
         return
@@ -124,10 +137,23 @@ function AccountForm({ initial, onSave, onCancel }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="bg-gray-800 rounded-xl p-5 space-y-4">
-      <h3 className="font-semibold text-white">
-        {initial ? 'עריכת חשבון' : 'הוספת חשבון חדש'}
-      </h3>
+    // autoComplete="off" on the form + "new-password" on secret fields: Chrome
+    // ignores plain "off" on login-looking fields and would refill the user's
+    // saved bank username/password over what they type.
+    <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
+      <div>
+        <h3 className="font-semibold text-white text-lg">
+          {initial ? 'עריכת חשבון' : 'הוספת חשבון חדש'}
+        </h3>
+        {/* Name the account being edited loudly — saving into the wrong
+            account is easy to do and hard to notice. */}
+        {initial && (
+          <div className="mt-2 bg-blue-500/10 border border-blue-500/30 rounded-lg px-3 py-2">
+            <div className="text-white font-medium">{initial.name}</div>
+            <div className="text-sm text-gray-400">{SOURCE_LABELS[initial.source]} · {initial.owner}</div>
+          </div>
+        )}
+      </div>
 
       {/* Source */}
       <div>
@@ -190,9 +216,13 @@ function AccountForm({ initial, onSave, onCancel }) {
                 type={f.secret && !showSecret[f.key] ? 'password' : 'text'}
                 value={creds[f.key] || ''}
                 onChange={e => setCreds(prev => ({ ...prev, [f.key]: e.target.value }))}
-                placeholder={f.placeholder || ''}
+                placeholder={f.secret && keepsStoredSecrets ? 'שמורה — השאר ריק כדי לא לשנות' : (f.placeholder || '')}
                 className={`w-full bg-gray-700 text-white rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-500 ${f.secret ? 'pl-10' : ''}`}
-                autoComplete="off"
+                name={`acct-${f.key}`}
+                autoComplete={f.secret ? 'new-password' : 'off'}
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
               />
               {f.secret && (
                 <button
@@ -228,6 +258,33 @@ function AccountForm({ initial, onSave, onCancel }) {
         </button>
       </div>
     </form>
+  )
+}
+
+/** Slide-in panel on the left edge (the page is RTL, so the list stays in view
+ *  on the right). Closes on Escape or a click on the dimmed backdrop. */
+function SidePanel({ onClose, children }) {
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true">
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="absolute inset-y-0 left-0 w-full max-w-md bg-gray-800 shadow-2xl border-r border-gray-700 overflow-y-auto p-5">
+        <button
+          type="button"
+          onClick={onClose}
+          title="סגור"
+          className="absolute top-4 left-4 text-gray-400 hover:text-white transition-colors"
+        >
+          <XCircle className="w-5 h-5" />
+        </button>
+        {children}
+      </div>
+    </div>
   )
 }
 
@@ -442,15 +499,19 @@ export default function AccountsPage() {
         </button>
       </div>
 
-      {/* Add / edit form */}
+      {/* Add / edit form — opens as a side panel. key: a fresh form for every
+          account. Without it React reused the form's state when you clicked
+          "edit" on a second account, so the first account's name/type/login
+          were saved into the second one (2026-12-14 incident). */}
       {(showForm || editing) && (
-        <div className="mb-6">
+        <SidePanel onClose={() => { setShowForm(false); setEditing(null) }}>
           <AccountForm
+            key={editing ? `edit-${editing.id}` : 'new'}
             initial={editing}
             onSave={handleSaved}
             onCancel={() => { setShowForm(false); setEditing(null) }}
           />
-        </div>
+        </SidePanel>
       )}
 
       {/* Account list */}
@@ -516,7 +577,7 @@ export default function AccountsPage() {
           {accounts.map((acc, idx) => (
             <div
               key={acc.id}
-              className="bg-gray-900 rounded-xl p-4"
+              className={`bg-gray-900 rounded-xl p-4 ${editing?.id === acc.id ? 'ring-2 ring-blue-500' : ''}`}
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-start gap-3">
@@ -610,6 +671,7 @@ export default function AccountsPage() {
                   </button>
                   <button
                     onClick={() => { setEditing(acc); setShowForm(false) }}
+                    title="עריכת פרטי חשבון והתחברות"
                     className="text-gray-400 hover:text-white transition-colors"
                   >
                     <Edit2 className="w-4 h-4" />

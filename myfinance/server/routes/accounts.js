@@ -1,11 +1,13 @@
 /**
  * Accounts API — manage bank/card credentials.
- * Credentials are always stored encrypted; never returned in plain text.
+ * Credentials are always stored encrypted. Passwords are never returned; only
+ * the identifying fields are, for the edit form (GET /:id/login-fields).
  */
 
 import { Router } from 'express'
 import { getDb } from '../db/database.js'
-import { encrypt, isUnlocked } from '../crypto/encryption.js'
+import { encrypt, decrypt, isUnlocked } from '../crypto/encryption.js'
+import { visibleCredentialFields, mergeCredentials } from '../db/credential-fields.js'
 import { balancesByAccount } from '../db/balances.js'
 import { upcomingChargeByAccount, upcomingChargeTotal } from '../db/card-charges.js'
 import { deleteAccount, moveAccount } from '../db/accounts.js'
@@ -89,6 +91,19 @@ router.put('/:id/subaccounts', (req, res) => {
   res.json({ message: 'Sub-account updated' })
 })
 
+/**
+ * GET /api/accounts/:id/login-fields — the identifying login fields (username,
+ * ID number, card digits, e-mail, phone) for the edit form. Never the password.
+ */
+router.get('/:id/login-fields', (req, res) => {
+  const row = getDb().prepare(`SELECT credentials FROM accounts WHERE id = ?`).get(req.params.id)
+  if (!row) return res.status(404).json({ error: 'Account not found' })
+  let creds = {}
+  try { creds = JSON.parse(decrypt(row.credentials)) } catch { /* show nothing */ }
+  res.set('Cache-Control', 'no-store')
+  res.json(visibleCredentialFields(creds))
+})
+
 /** POST /api/accounts — add a new account with encrypted credentials */
 router.post('/', (req, res) => {
   const { name, source, owner, credentials } = req.body
@@ -125,7 +140,7 @@ router.put('/:id/move', (req, res) => {
 router.put('/:id', (req, res) => {
   const { name, source, owner, credentials, enabled } = req.body
   const db = getDb()
-  const existing = db.prepare(`SELECT id FROM accounts WHERE id = ?`).get(req.params.id)
+  const existing = db.prepare(`SELECT id, source, credentials FROM accounts WHERE id = ?`).get(req.params.id)
   if (!existing) return res.status(404).json({ error: 'Account not found' })
 
   // Build update query dynamically — only update provided fields
@@ -140,11 +155,18 @@ router.put('/:id', (req, res) => {
     updates.push('include_in_totals = ?'); values.push(req.body.include_in_totals ? 1 : 0)
   }
   if (credentials !== undefined) {
-    try { JSON.parse(credentials) } catch {
+    let incoming
+    try { incoming = JSON.parse(credentials) } catch {
       return res.status(400).json({ error: 'credentials must be valid JSON' })
     }
+    // Empty fields keep the stored value (the form leaves the password blank
+    // unless the user wants to change it).
+    let stored = {}
+    try { stored = JSON.parse(decrypt(existing.credentials)) } catch { /* unreadable → replace */ }
+    const sourceChanged = source !== undefined && source !== existing.source
+    const merged = mergeCredentials(stored, incoming, { sourceChanged })
     updates.push('credentials = ?')
-    values.push(encrypt(credentials))
+    values.push(encrypt(JSON.stringify(merged)))
   }
 
   updates.push("updated_at = datetime('now')")
@@ -171,8 +193,9 @@ router.delete('/:id', (req, res) => {
   }
 })
 
-// NOTE: There is deliberately NO endpoint that returns decrypted credentials.
-// The scraper decrypts them in memory on the server side (see scrapers/scraper.js).
-// Never expose plaintext credentials over HTTP.
+// NOTE: No endpoint returns a password or token. GET /:id/login-fields returns
+// only the identifying fields (allow-list in db/credential-fields.js) so the edit
+// form can show which login is stored. The scraper decrypts everything else in
+// memory on the server side (see scrapers/scraper.js).
 
 export default router

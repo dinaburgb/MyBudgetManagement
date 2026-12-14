@@ -20,7 +20,7 @@ import { createRequire } from 'node:module'
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'myfinance-diag-'))
 process.env.MYFINANCE_LOGS_DIR = TMP
 
-const { shouldTraceUrl, redactUrl, appendScrapeLog, createPreparePage } = await import('../server/scrapers/scraper.js')
+const { shouldTraceUrl, redactUrl, redactText, appendScrapeLog, createPreparePage } = await import('../server/scrapers/scraper.js')
 
 let passed = 0, failed = 0
 async function test(name, fn) {
@@ -51,6 +51,29 @@ await test('redactUrl drops query string and fragment (may hold an ID number)', 
   assert.strictEqual(redactUrl('https://api.cal-online.co.il/ga/v1/uid?id=123456789#x'),
     'https://api.cal-online.co.il/ga/v1/uid')
   assert.strictEqual(redactUrl('nope'), '(bad url)')
+})
+
+await test('redactText strips the request body from a library error (Isracard login)', () => {
+  // Shape of a real israeli-bank-scrapers error, with made-up values
+  const msg = 'fetchPostWithinPage parse error: Unexpected end of JSON input\n' +
+    'SyntaxError: Unexpected end of JSON input\n    at JSON.parse (<anonymous>), ' +
+    'url: https://digital.isracard.co.il/services/ProxyRequestHandler.ashx?reqName=ValidateIdData, ' +
+    'data: {"id":"012345678","cardSuffix":"654321","countryCode":"212"}, extraHeaders: {}, result: {"x":1}'
+  const out = redactText(msg)
+  assert.ok(!out.includes('012345678'), 'ID number must not survive')
+  assert.ok(!out.includes('654321'), 'card digits must not survive')
+  assert.ok(!out.includes('cardSuffix'), 'request body must be cut')
+  assert.ok(!out.includes('reqName'), 'query string must be dropped')
+  assert.ok(out.includes('Unexpected end of JSON input'), 'the useful part stays')
+  assert.ok(out.includes('https://digital.isracard.co.il/services/ProxyRequestHandler.ashx'), 'URL path stays')
+  assert.ok(out.endsWith('[details removed]'))
+})
+
+await test('redactText masks long digit runs and keeps short numbers', () => {
+  assert.strictEqual(redactText('user 012345678 got HTTP 500'), 'user [number] got HTTP 500')
+  assert.strictEqual(redactText('TIMEOUT after 30 s'), 'TIMEOUT after 30 s')
+  assert.strictEqual(redactText('no metadata: here'), 'no metadata: here')
+  assert.strictEqual(redactText(undefined), undefined)
 })
 
 await test('skips static assets and unrelated hosts', () => {
