@@ -605,6 +605,17 @@ Status of each bank / card integration:
   "מקס קאשבק אירנה" account (#5) was edited instead of Visa Cal (#4). Account #5
   was restored from the 10:57 auto-backup; a safety copy of the pre-restore DB is
   in `data/manual-backups/` (outside `data/backups/`, which keeps only 7 files).
+  **Root cause was a bug, now fixed:** `AccountForm` had no `key`, so opening
+  "edit" on a second account kept the first account's form state and saved it
+  into the second one.
+- **Account edit panel (2026-12-14):** the add/edit form opens as a side panel,
+  names the account being edited, and starts fresh for every account. Browser
+  autofill is blocked (`autocomplete="new-password"`). The form now shows the
+  stored identifying fields (username / ID / card digits / e-mail / phone —
+  allow-list in `server/db/credential-fields.js`, via
+  `GET /api/accounts/:id/login-fields`); the password is never returned. A blank
+  field on save keeps the stored value (server-side merge in `PUT /api/accounts/:id`),
+  which also keeps OneZero's saved SMS token across edits.
 
 ## Next steps
 - `tests/test_mcp_tools.js` has 3 failing tests (list_accounts / upcoming_card_charges /

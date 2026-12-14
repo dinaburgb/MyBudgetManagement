@@ -85,6 +85,18 @@ function AccountForm({ initial, onSave, onCancel }) {
   const [error,  setError]  = useState('')
 
   const fields = CREDENTIAL_FIELDS[source] || []
+  // Editing the same bank/card type: the stored password stays unless retyped.
+  const keepsStoredSecrets = !!initial?.id && source === initial.source
+
+  // Show the stored username / ID / card digits (never the password).
+  useEffect(() => {
+    if (!initial?.id) return
+    let alive = true
+    axios.get(`/api/accounts/${initial.id}/login-fields`)
+      .then(r => { if (alive) setCreds(prev => ({ ...r.data, ...prev })) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [initial?.id])
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -96,6 +108,7 @@ function AccountForm({ initial, onSave, onCancel }) {
     }
 
     for (const f of fields) {
+      if (f.secret && keepsStoredSecrets) continue   // blank = keep stored
       if (!creds[f.key]) {
         setError(`נא למלא: ${f.label}`)
         return
@@ -203,7 +216,7 @@ function AccountForm({ initial, onSave, onCancel }) {
                 type={f.secret && !showSecret[f.key] ? 'password' : 'text'}
                 value={creds[f.key] || ''}
                 onChange={e => setCreds(prev => ({ ...prev, [f.key]: e.target.value }))}
-                placeholder={f.placeholder || ''}
+                placeholder={f.secret && keepsStoredSecrets ? 'שמורה — השאר ריק כדי לא לשנות' : (f.placeholder || '')}
                 className={`w-full bg-gray-700 text-white rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-500 ${f.secret ? 'pl-10' : ''}`}
                 name={`acct-${f.key}`}
                 autoComplete={f.secret ? 'new-password' : 'off'}
