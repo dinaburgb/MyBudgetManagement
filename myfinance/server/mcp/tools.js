@@ -19,7 +19,7 @@
 
 import { notExcludedSql } from '../db/subaccounts.js'
 import { balancesByAccount, netBalance } from '../db/balances.js'
-import { upcomingChargeByCard, upcomingChargeByAccount, upcomingChargeTotal, CARD_SOURCES } from '../db/card-charges.js'
+import { upcomingChargeByCard, upcomingChargeByAccount, upcomingChargeTotal, CARD_SOURCES, todayYmd } from '../db/card-charges.js'
 import { computeBudgetOverview, computeIncomeOverview } from '../db/budgets.js'
 import { computeInsights } from '../db/insights.js'
 
@@ -62,15 +62,16 @@ function monthsBackFrom(key, n) {
 /**
  * Every bank login and card: what it holds or is about to be charged, and
  * whether it counts toward the totals. Credentials are never read.
+ * `now` decides which card charges are still upcoming (tests pin it).
  */
-export function listAccounts(db) {
+export function listAccounts(db, { now = new Date() } = {}) {
   const rows = db.prepare(`
     SELECT id, name, source, owner, last_scraped, enabled, include_in_totals,
            (SELECT COUNT(*) FROM transactions t WHERE t.account_id = accounts.id) AS transactions
     FROM accounts ORDER BY sort_order, source, owner
   `).all()
   const balances = balancesByAccount(db)
-  const charges  = upcomingChargeByAccount(db)
+  const charges  = upcomingChargeByAccount(db, todayYmd(now))
 
   const accounts = rows.map(r => {
     const b = balances.get(r.id)
@@ -101,10 +102,12 @@ export function listAccounts(db) {
 /**
  * What the credit cards are about to take out of the bank accounts: each card's
  * next charge, plus the total over the cards that count toward totals.
+ * `now` decides which charges are still upcoming (tests pin it).
  */
-export function upcomingCardCharges(db) {
+export function upcomingCardCharges(db, { now = new Date() } = {}) {
+  const today = todayYmd(now)
   const names = new Map(db.prepare(`SELECT id, name FROM accounts`).all().map(r => [r.id, r.name]))
-  const total = upcomingChargeTotal(db)
+  const total = upcomingChargeTotal(db, today)
   return {
     total: round2(total.amount),
     from: total.from,
@@ -112,7 +115,7 @@ export function upcomingCardCharges(db) {
     cards_counted: total.cards,
     transactions: total.txns,
     excluded: { cards: total.skipped.cards, amount: round2(total.skipped.amount) },
-    cards: upcomingChargeByCard(db).map(c => ({
+    cards: upcomingChargeByCard(db, today).map(c => ({
       account: names.get(c.account_id) || String(c.account_id),
       card: c.account_number,
       charge_date: c.date,
@@ -312,12 +315,13 @@ export function insights(db, { monthsBack = 6, now = new Date() } = {}) {
   })
 }
 
-/** Net balance across the logins that count toward the totals. */
-export function netWorthSnapshot(db) {
+/** Net balance across the logins that count toward the totals.
+ *  `now` decides which card charges are still upcoming (tests pin it). */
+export function netWorthSnapshot(db, { now = new Date() } = {}) {
   const includedIds = db.prepare(`SELECT id FROM accounts WHERE include_in_totals = 1`).all().map(r => r.id)
   return {
     net_bank_balance: round2(includedIds.length ? netBalance(db, includedIds) : 0),
-    upcoming_card_charges: round2(upcomingChargeTotal(db).amount),
+    upcoming_card_charges: round2(upcomingChargeTotal(db, todayYmd(now)).amount),
     note: 'bank balances minus nothing — the card charges have not left the accounts yet.',
   }
 }

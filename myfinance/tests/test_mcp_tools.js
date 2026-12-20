@@ -59,7 +59,7 @@ test('list_accounts describes banks and cards without ever exposing credentials'
   upsertBalance(db, 1, '111', 10000, '2026-11-01T00:00:00Z')
   saveAccountTransactions(card, { accountNumber: '7364', txns: [txn(-500, '2026-11-20')] }, db)
 
-  const out = listAccounts(db)
+  const out = listAccounts(db, { now: NOW })
   const asText = JSON.stringify(out)
   assert.ok(!asText.includes('SECRET-BLOB'), 'credentials must never reach the output')
   assert.ok(!asText.includes('credentials'), 'no credentials field at all')
@@ -195,7 +195,7 @@ test('upcoming_card_charges reports the total and every card behind it', () => {
   saveAccountTransactions(card, { accountNumber: '2992', txns: [txn(-100,  '2026-11-20')] }, db)
   db.prepare(`INSERT INTO excluded_subaccounts (account_id, account_number) VALUES (2, '2992')`).run()
 
-  const out = upcomingCardCharges(db)
+  const out = upcomingCardCharges(db, { now: NOW })
   assert.strictEqual(out.total, 2589)
   assert.strictEqual(out.cards_counted, 1)
   assert.strictEqual(out.excluded.cards, 1)
@@ -211,7 +211,7 @@ test('net_balance adds up the included logins only', () => {
   upsertBalance(db, 3, '999', 20000, '2026-11-01T00:00:00Z')   // login kept out of the totals
   saveAccountTransactions(card, { accountNumber: '7364', txns: [txn(-500, '2026-11-20')] }, db)
 
-  const out = netWorthSnapshot(db)
+  const out = netWorthSnapshot(db, { now: NOW })
   assert.strictEqual(out.net_bank_balance, 10000)
   assert.strictEqual(out.upcoming_card_charges, 500)
 })

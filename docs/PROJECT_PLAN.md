@@ -634,10 +634,14 @@ Status of each bank / card integration:
   card charges. `upsertBalance` now always stores null for card logins
   (`CARD_SOURCES`: cal / isracard / max), and `clearCardBalances()` runs at server
   startup to empty card rows written before the fix. Tests in `tests/test_balances.js`.
+- **MCP tool tests fixed (2026-12-20):** the 3 failures in `tests/test_mcp_tools.js`
+  were a dated fixture — card charges on 2026-11-20 stopped being "upcoming" once
+  that day passed. `listAccounts`, `upcomingCardCharges` and `netWorthSnapshot`
+  now take an optional `{ now }` (same pattern as `monthlySummary`), and the tests
+  pin it. All 19 test files pass; `test_credential_fields.js` still exits 127 after
+  passing, from a Node/libuv shutdown assertion on Windows.
 
 ## Next steps
-- `tests/test_mcp_tools.js` has 3 failing tests (list_accounts / upcoming_card_charges /
-  net_balance) — fail on master too, unrelated to the 2026-12-14 changes; investigate.
 - Re-sync accounts to populate balances (banks only; cards have no balance)
 - Insights follow-ups: balance-over-time chart once `account_balance_history` has a few weeks of data; per-merchant "not fixed" override for the recurring list; net-worth trend when monthly asset snapshots accumulate
 - Validate the remaining wired sources (Mizrahi, OneZero) against real accounts
