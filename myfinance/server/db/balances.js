@@ -1,18 +1,32 @@
 /**
  * Account balances — the latest balance per account/card from the last scrape.
- * Banks return a real balance; credit cards usually don't (stored as null).
+ * Banks return a real balance. Credit cards are always stored as null (see
+ * upsertBalance), so every total here is a bank-money total.
  */
 
 import { getDb } from './database.js'
 import { notExcludedSql } from './subaccounts.js'
+import { CARD_SOURCES } from './card-charges.js'
+
+/** Is this login a credit card (Cal / Isracard / Max)? */
+function isCardLogin(db, accountId) {
+  const row = db.prepare(`SELECT source FROM accounts WHERE id = ?`).get(accountId)
+  return !!row && CARD_SOURCES.includes(row.source)
+}
 
 /**
  * Insert or update the balance for one account number, and append it to the
  * per-day history (a second sync on the same day overwrites that day's row).
- * Null balances (credit cards) update the latest-balance row but leave no history.
+ * Null balances update the latest-balance row but leave no history.
+ *
+ * Credit cards: always stored as null. Since israeli-bank-scrapers 6.13 the Max
+ * scraper reports a card "balance" = -(credit limit - open to buy), i.e. the used
+ * credit line. That is not money in an account, and the card's charges are
+ * already shown separately (upcoming card charges), so adding it to the current
+ * balance would count the same spending twice.
  */
 export function upsertBalance(db, accountId, accountNumber, balance, dateISO) {
-  const value = balance == null ? null : Number(balance)
+  const value = balance == null || isCardLogin(db, accountId) ? null : Number(balance)
   db.prepare(`
     INSERT INTO account_balances (account_id, account_number, balance, balance_date)
     VALUES (?, ?, ?, ?)
@@ -29,6 +43,22 @@ export function upsertBalance(db, accountId, accountNumber, balance, dateISO) {
     ON CONFLICT(account_id, account_number, day)
     DO UPDATE SET balance = excluded.balance, balance_date = excluded.balance_date
   `).run(accountId, accountNumber, day, value, dateISO)
+}
+
+/**
+ * Clear any balance stored for a credit card (rows written by 6.13's Max scraper
+ * before upsertBalance ignored them). Idempotent; returns how many rows changed.
+ */
+export function clearCardBalances(db = getDb()) {
+  const cards = `SELECT id FROM accounts WHERE source IN (${CARD_SOURCES.map(() => '?').join(',')})`
+  const latest = db.prepare(
+    `UPDATE account_balances SET balance = NULL
+     WHERE balance IS NOT NULL AND account_id IN (${cards})`
+  ).run(...CARD_SOURCES).changes
+  const history = db.prepare(
+    `DELETE FROM account_balance_history WHERE account_id IN (${cards})`
+  ).run(...CARD_SOURCES).changes
+  return Number(latest) + Number(history)
 }
 
 /** 'YYYY-MM-DD' in local time for an ISO timestamp (falls back to today). */

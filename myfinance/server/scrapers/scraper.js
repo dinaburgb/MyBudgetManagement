@@ -327,7 +327,8 @@ export async function scrapeAccount(account) {
     stats.skipped  += s.skipped
     stats.removedPending += s.removedPending || 0
     // Store the balance "as of update day" for this account/card. Banks provide a
-    // real balance; credit cards typically return undefined → stored as null.
+    // real balance; for credit cards upsertBalance always stores null (Max reports
+    // its used credit line, which is not account money).
     upsertBalance(db, account.id, scrapedAccount.accountNumber,
       scrapedAccount.balance ?? null, nowISO)
     breakdown.push({

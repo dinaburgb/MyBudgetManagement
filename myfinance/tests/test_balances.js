@@ -6,7 +6,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert'
 import { SCHEMA_SQL } from '../server/db/schema.js'
-import { upsertBalance, balancesByAccount, netBalance, balanceHistory } from '../server/db/balances.js'
+import { upsertBalance, balancesByAccount, netBalance, balanceHistory, clearCardBalances } from '../server/db/balances.js'
 
 let passed = 0, failed = 0
 function test(name, fn) {
@@ -19,6 +19,8 @@ function freshDb() {
   db.exec(SCHEMA_SQL)
   db.prepare(`INSERT INTO accounts (id,name,source,owner,credentials,include_in_totals) VALUES (1,'Bank','discount','Me','x',1)`).run()
   db.prepare(`INSERT INTO accounts (id,name,source,owner,credentials,include_in_totals) VALUES (2,'Cal','cal','Me','x',1)`).run()
+  db.prepare(`INSERT INTO accounts (id,name,source,owner,credentials,include_in_totals) VALUES (3,'Fibi','fibi','Me','x',1)`).run()
+  db.prepare(`INSERT INTO accounts (id,name,source,owner,credentials,include_in_totals) VALUES (4,'Max','max','Me','x',1)`).run()
   return db
 }
 
@@ -67,10 +69,37 @@ test('a login whose account numbers are all excluded reports no balance', () => 
 test('netBalance over selected accounts', () => {
   const db = freshDb()
   upsertBalance(db, 1, 'A', 1000, 'd')
-  upsertBalance(db, 2, 'C', 200,  'd')
+  upsertBalance(db, 3, 'F', 200,  'd')
   assert.strictEqual(netBalance(db, [1]), 1000)       // only account 1
-  assert.strictEqual(netBalance(db, [1, 2]), 1200)    // both
+  assert.strictEqual(netBalance(db, [1, 3]), 1200)    // both
   assert.strictEqual(netBalance(db), 1200)            // all (no ids)
+})
+
+test('a credit card balance (Max used credit line) is stored as null and left out of the totals', () => {
+  const db = freshDb()
+  upsertBalance(db, 1, 'A', 18709, '2026-12-20T10:00:00')
+  upsertBalance(db, 4, '8927', -10937.52, '2026-12-20T10:00:00')   // what Max 6.13 reports
+  upsertBalance(db, 2, 'C', 500, '2026-12-20T10:00:00')            // any card source, not only Max
+  const row = db.prepare(`SELECT balance FROM account_balances WHERE account_id=4`).get()
+  assert.strictEqual(row.balance, null)                           // row kept, balance empty
+  assert.strictEqual(netBalance(db), 18709)
+  assert.strictEqual(netBalance(db, [1, 2, 4]), 18709)
+  assert.strictEqual(balancesByAccount(db).get(4).balance, null)  // no "יתרה" next to the card
+  assert.strictEqual(balanceHistory(db, [2, 4]).length, 0)       // and no history
+})
+
+test('clearCardBalances empties card balances stored by an earlier sync, banks untouched', () => {
+  const db = freshDb()
+  upsertBalance(db, 1, 'A', 1000, '2026-12-20T10:00:00')
+  // Simulate rows written before upsertBalance ignored cards
+  db.prepare(`INSERT INTO account_balances (account_id, account_number, balance, balance_date) VALUES (4,'8927',-10937.52,'d')`).run()
+  db.prepare(`INSERT INTO account_balance_history (account_id, account_number, day, balance, balance_date) VALUES (4,'8927','2026-12-20',-10937.52,'d')`).run()
+  assert.strictEqual(netBalance(db), 1000 - 10937.52)
+  assert.strictEqual(clearCardBalances(db), 2)
+  assert.strictEqual(netBalance(db), 1000)
+  assert.strictEqual(balanceHistory(db, [4]).length, 0)
+  assert.strictEqual(balanceHistory(db, [1]).length, 1)
+  assert.strictEqual(clearCardBalances(db), 0)                    // idempotent
 })
 
 test('every sync appends to the per-day balance history; same day overwrites; cards leave none', () => {
