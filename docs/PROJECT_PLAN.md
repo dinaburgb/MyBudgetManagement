@@ -616,6 +616,18 @@ Status of each bank / card integration:
   `GET /api/accounts/:id/login-fields`); the password is never returned. A blank
   field on save keeps the stored value (server-side merge in `PUT /api/accounts/:id`),
   which also keeps OneZero's saved SMS token across edits.
+- **Max blocked by anti-bot page (2026-12-20):** since early December max.co.il
+  serves a Radware bot challenge on the login page (log: 403 on `/atmapi/*`, a
+  loop of requests to a random path, then "Waiting for selector
+  `.personal-area > a.go-to-personal-area`" or "Not attached to an active page").
+  Upgraded israeli-bank-scrapers 6.7.5 → **6.13.2** (pinned exactly): Max now logs
+  in through its JSON API (`onlinelcapi.max.co.il/api/login`) instead of the
+  website form (upstream issue #1238 / PR #1241). 6.13.3 has identical code, so
+  pinning 6.13.2 loses nothing. The local patch was ported to
+  `patches/israeli-bank-scrapers+6.13.2.patch`; the Hapoalim and input-fill parts
+  applied as-is, the Discount part was re-applied by hand (upstream added the
+  retail3 URLs). Known open upstream: some users get HTTP 400 on the new Max
+  login (issue #1259) and unknown loan types can break a Max sync (#1228, #1218).
 
 ## Next steps
 - `tests/test_mcp_tools.js` has 3 failing tests (list_accounts / upcoming_card_charges /
