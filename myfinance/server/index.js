@@ -32,6 +32,7 @@ import assetsRouter from './routes/assets.js'
 import insightsRouter from './routes/insights.js'
 import { seedDefaultRules, migrateCategoriesToHebrew, ensureEssentialRules } from './db/categorize.js'
 import { seedCategories, migrateFuelToVehicle } from './db/categories.js'
+import { clearCardBalances } from './db/balances.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const CLIENT_DIST = path.join(__dirname, '..', 'client', 'dist')
@@ -52,6 +53,10 @@ if (migratedCats > 0) console.log(`Migration: normalized ${migratedCats} categor
 // apply them once to existing data. Idempotent — added rules won't fight later edits.
 const ess = ensureEssentialRules()
 if (ess.added > 0) console.log(`Essential rules: added ${ess.added}, re-categorized ${ess.applied} transaction(s)`)
+// Credit cards carry no balance (it would double-count the card charges in the
+// current balance). Clear any card balance an earlier sync stored. Idempotent.
+const clearedCardBalances = clearCardBalances()
+if (clearedCardBalances > 0) console.log(`Cleanup: cleared ${clearedCardBalances} credit-card balance row(s)`)
 
 const app    = express()
 const server = createServer(app)

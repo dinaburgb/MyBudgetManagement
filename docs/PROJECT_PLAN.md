@@ -628,6 +628,12 @@ Status of each bank / card integration:
   applied as-is, the Discount part was re-applied by hand (upstream added the
   retail3 URLs). Known open upstream: some users get HTTP 400 on the new Max
   login (issue #1259) and unknown loan types can break a Max sync (#1228, #1218).
+- **Card balances excluded (2026-12-20):** 6.13's Max scraper also reports a card
+  "balance" = -(credit limit − open to buy), i.e. the used credit line. It was
+  summed into "יתרה נוכחית" (₪10,121 shown as ₪-1,041) and double-counted the
+  card charges. `upsertBalance` now always stores null for card logins
+  (`CARD_SOURCES`: cal / isracard / max), and `clearCardBalances()` runs at server
+  startup to empty card rows written before the fix. Tests in `tests/test_balances.js`.
 
 ## Next steps
 - `tests/test_mcp_tools.js` has 3 failing tests (list_accounts / upcoming_card_charges /
