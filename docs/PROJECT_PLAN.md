@@ -641,6 +641,15 @@ Status of each bank / card integration:
   pin it. All 19 test files pass; `test_credential_fields.js` still exits 127 after
   passing, from a Node/libuv shutdown assertion on Windows.
 
+- **Month-to-date pace card (2026-12-24):** the Overview page opens with "עד היום
+  בחודש, מול הרגיל": this month's expenses up to the last full synced day against
+  the same days of the previous months (up to 12), the categories behind the gap,
+  and an end-of-month forecast. Logic in `server/db/pace.js`, served by
+  `GET /api/stats/pace`, shown by `client/src/PaceCard.jsx`, tests in
+  `tests/test_pace.js`. Uses the median and the p25–p75 range rather than an
+  average, so a single holiday month doesn't shift the yardstick. The first month
+  in the DB is skipped because the first sync starts mid-month.
+
 ## Next steps
 - Re-sync accounts to populate balances (banks only; cards have no balance)
 - Insights follow-ups: balance-over-time chart once `account_balance_history` has a few weeks of data; per-merchant "not fixed" override for the recurring list; net-worth trend when monthly asset snapshots accumulate
