@@ -8,6 +8,7 @@ import axios from 'axios'
 import { ils } from '../colors.js'
 import { useCategories } from '../CategoriesContext.jsx'
 import TxnRow from '../TxnRow.jsx'
+import PaceCard from '../PaceCard.jsx'
 
 const HE_SHORT = ['ינו', 'פבר', 'מרץ', 'אפר', 'מאי', 'יוני', 'יולי', 'אוג', 'ספט', 'אוק', 'נוב', 'דצמ']
 const HE_LONG  = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר']
@@ -161,6 +162,9 @@ export default function OverviewPage() {
   return (
     <div>
       <h2 className="text-xl font-bold text-white mb-4">סקירה כללית</h2>
+
+      {/* Always this month and the accounts in totals, regardless of the filters below */}
+      <PaceCard />
 
       {/* Controls */}
       <div className="bg-gray-900 rounded-xl p-4 mb-6 space-y-4">

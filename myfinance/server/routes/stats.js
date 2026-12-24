@@ -20,6 +20,7 @@ import { Router } from 'express'
 import { getDb } from '../db/database.js'
 import { isUnlocked } from '../crypto/encryption.js'
 import { netBalance } from '../db/balances.js'
+import { monthToDatePace } from '../db/pace.js'
 import { budgetSummaryForMonths } from '../db/budgets.js'
 import { incomeCategoryNames, excludedCategoryNames } from '../db/categories.js'
 import { notExcludedSql } from '../db/subaccounts.js'
@@ -302,6 +303,14 @@ router.get('/transactions', (req, res) => {
     ORDER BY date DESC, id DESC
   `).all(category, ...months, ...accountIds)
   res.json({ category, rows })
+})
+
+/**
+ * GET /api/stats/pace — this month's spending so far against the median of the
+ * same days in previous months, plus an end-of-month forecast (db/pace.js).
+ */
+router.get('/pace', (req, res) => {
+  res.json(monthToDatePace(getDb()))
 })
 
 export default router
