@@ -128,10 +128,23 @@ export function createPreparePage(source) {
  * Priority order:
  *   1. System-installed Chrome (trusted by Windows Application Control policies)
  *   2. Puppeteer's downloaded Chrome (may be blocked by AppLocker / WDAC)
+ *   3. Microsoft Edge (same engine, on every Windows PC) when there is no Chrome
  *
  * Returning null lets Puppeteer fall back to its own auto-detection.
  */
 function resolveChromePath() {
+  return findChrome() || findEdge()
+}
+
+function findEdge() {
+  if (process.platform !== 'win32') return null
+  return [
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  ].find(p => fs.existsSync(p)) || null
+}
+
+function findChrome() {
   // 1. System Chrome candidates (always preferred — passes Application Control)
   const systemCandidates = process.platform === 'win32' ? [
     path.join('C:\\Program Files\\Google\\Chrome\\Application', 'chrome.exe'),
@@ -249,7 +262,7 @@ export async function scrapeAccount(account) {
     console.log(`[scrape] using Chrome at ${chromePath}`)
   } else {
     console.warn('[scrape] Chrome not found in the Puppeteer cache — relying on auto-detection. '
-      + 'If scraping fails with "Could not find Chrome", run installation.bat to (re)install it.')
+      + 'If scraping fails with "Could not find Chrome", install Google Chrome.')
   }
 
   const options = {

@@ -41,37 +41,38 @@ Powered by [israeli-bank-scrapers](https://github.com/eshaham/israeli-bank-scrap
 
 ---
 
-## Requirements
+## Download and Run (Windows)
 
-- **Windows 10/11** (the `.bat` launchers are Windows-only; the Node server itself runs on any OS)
-- **Node.js 18+** — [nodejs.org](https://nodejs.org)
-- **Google Chrome** — used by the scraper (Puppeteer controls it headlessly)
+**[⬇ Download MyBudget-Windows.zip](https://github.com/dinaburgb/MyBudgetManagement/releases/latest/download/MyBudget-Windows.zip)**
+
+1. Extract the whole ZIP to a permanent folder (don't run it from inside the ZIP).
+2. Double-click **`MyBudget.exe`**.
+3. If Windows shows "Windows protected your PC", click **More info → Run anyway**. The program is not signed with a commercial certificate.
+
+Nothing else to install: Node.js is included. Bank import uses your installed **Google Chrome** (recommended) or Microsoft Edge.
+
+- **Closing:** use the close button inside the app, or right-click the icon next to the clock and choose "יציאה". Closing the window with X leaves the app running next to the clock.
+- **Your data** is kept in `%LOCALAPPDATA%\MyBudget`, separate from the program.
+- **Updating:** exit the app, delete the old program folder, extract the new ZIP. Your data stays.
 
 ---
 
-## Installation
+## Running from Source
 
-### Option A — Automatic (Windows)
+Requires Windows 10/11 and **Node.js 22.5+** ([nodejs.org](https://nodejs.org)).
 
-1. Download or clone this repository.
-2. Double-click **`myfinance/installation.bat`**.
-   - It runs `npm install` inside `myfinance/`, which also installs Puppeteer and downloads a compatible Chrome build.
-3. That's it. You're ready to start.
+Download or clone this repository and double-click **`Start.bat`** in the main folder. The first run installs everything; after that it just starts the app.
 
-### Option B — Manual
+Manual equivalent (any OS):
 
 ```bash
 cd myfinance
 npm install
+npm run build
+npm start
 ```
 
----
-
-## Running the App
-
-Double-click **`myfinance/start.bat`** (or `MyBudget.bat` in the root).
-
-This starts the Node server and opens the dashboard in your default browser at `http://localhost:3000`.
+The dashboard opens at `http://localhost:3000`. When running from source, data is kept in `myfinance/data`. To move it to the packaged app, exit both and copy that folder to `%LOCALAPPDATA%\MyBudget\data`.
 
 **First run:** you will be prompted to set a master password. This password encrypts your bank credentials. It is never stored — you must enter it each time you open the app.
 
@@ -177,6 +178,8 @@ Cross-origin requests are blocked: only `localhost` can talk to the server, so a
 ## Folder Structure
 
 ```
+Start.bat            # Double-click to run from source
+packaging/           # Builds the downloadable Windows app
 myfinance/
 ├── client/          # React frontend (Vite)
 │   └── src/

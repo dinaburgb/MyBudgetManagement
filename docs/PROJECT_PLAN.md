@@ -650,6 +650,16 @@ Status of each bank / card integration:
   average, so a single holiday month doesn't shift the yardstick. The first month
   in the DB is skipped because the first sync starts mid-month.
 
+- **Windows app + one launcher (2026-12-30):** `Start.bat` in the main folder
+  replaces `myfinance/start.bat` and `myfinance/MyBudget.bat`; on first run it also
+  installs. For other people, `packaging/build-release.ps1` builds
+  `release/MyBudget-Windows.zip`: `MyBudget.exe` (`packaging/launcher.cs`, tray icon,
+  no console), Node.js and all packages. It packages committed files only, and the
+  packaged app keeps its data in `%LOCALAPPDATA%\MyBudget`, so updates don't touch it.
+  To publish: build, then attach the ZIP (same file name) to a new GitHub release;
+  the README link always points at the latest one. Scraping falls back to Edge when
+  Chrome is missing (not yet tried against a real bank).
+
 ## Next steps
 - Re-sync accounts to populate balances (banks only; cards have no balance)
 - Insights follow-ups: balance-over-time chart once `account_balance_history` has a few weeks of data; per-merchant "not fixed" override for the recurring list; net-worth trend when monthly asset snapshots accumulate
