@@ -13,7 +13,7 @@ goto :RUN
 
 :INSTALL
 echo First run: installing MyBudget...
-call installation.bat
+call "%~dp0myfinance\installation.bat"
 if errorlevel 1 exit /b 1
 rem installation.bat may have stopped early (e.g. it just installed Node.js).
 if not exist "client\dist\index.html" exit /b 0
