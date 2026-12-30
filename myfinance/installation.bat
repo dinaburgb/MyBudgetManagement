@@ -122,7 +122,7 @@ echo    Installation complete!
 echo.
 echo    Chrome: !CHROME_PATH!
 echo.
-echo    Start the app by double-clicking  MyBudget.bat
+echo    Start the app by double-clicking  Start.bat
 echo ============================================
 echo.
 pause

@@ -29,3 +29,6 @@ docs/INSTRUCTIONS.md
 
 # External review brief — kept locally, not tracked
 MyBudgetManagement_GPT_Suggestions_ForClaude.md
+
+# Packaged Windows app (packaging/build-release.ps1)
+release/

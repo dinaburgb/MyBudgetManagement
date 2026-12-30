@@ -43,7 +43,7 @@ npm run build        # build the React client
 npm start            # start the server on http://localhost:3000
 ```
 
-On Windows you can also double-click `myfinance/start.bat`.
+On Windows you can also double-click `Start.bat` in the main folder.
 
 ## Tests (safe — no bank access, no real credentials)
 
